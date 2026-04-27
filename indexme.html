@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nic's Ciphering Web App</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Nic's Ciphering Web App</h1>
+
+    <div class="container">
+        <div class="card">
+            <h2>Encrypt</h2>
+            <textarea id="encryptedtext" rows="4" placeholder="Enter text to be encrypted"></textarea>
+            <input type="password" id="encryptedpassword" placeholder="Set Password">
+            <small>Min. 6 characters</small>
+            <button onclick="encryptbutton()">Encrypt</button>
+            <p><strong>Result:</strong></p>
+            <div class="result-box" id="encryptedresult"></div>
+        </div>
+
+        <div class="card">
+            <h2>Decrypt</h2>
+            <textarea id="decryptedtext" rows="4" placeholder="Enter text to be decrypted"></textarea>
+            <input type="password" id="decryptedpassword" placeholder="Enter Password">
+            <small>Enter the secret key</small>
+            <button onclick="decryptbutton()">Decrypt</button>
+            <p><strong>Result:</strong></p>
+            <div class="result-box" id="decryptedresult"></div>
+        </div>
+    </div>
+    <script>
+        const encode = (str) => new TextEncoder().encode(str);
+        const decode = (bytes) => new TextDecoder().decode(bytes);
+
+        async function getKey(password) {
+            const baseKey = await window.crypto.subtle.importKey(
+                "raw",
+                encode(password),
+                { name: "PBKDF2" },
+                false,
+                ["deriveKey"]
+            );
+
+            return window.crypto.subtle.deriveKey(
+                {
+                    name: "PBKDF2",
+                    salt: encode("static-salt-123"), 
+                    iterations: 100000,
+                    hash: "SHA-256"
+                },
+                baseKey,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["encrypt", "decrypt"]
+            );
+        }
+
+        async function encryptbutton() {
+            const text = document.getElementById('encryptedtext').value;
+            const password = document.getElementById('encryptedpassword').value;
+
+            if (password.length <= 6) {
+                alert("Password must be more than 6 characters");
+                return;
+            }
+
+            const key = await getKey(password);
+            const iv = window.crypto.getRandomValues(new Uint8Array(12));
+            const encodedText = encode(text);
+
+            const encryptedContent = await window.crypto.subtle.encrypt(
+                { name: "AES-GCM", iv: iv },
+                key,
+                encodedText
+            );
+
+            const combined = new Uint8Array(iv.length + encryptedContent.byteLength);
+            combined.set(iv);
+            combined.set(new Uint8Array(encryptedContent), iv.length);
+
+            const base64String = btoa(String.fromCharCode(...combined));
+            document.getElementById('encryptedresult').innerText = base64String;
+        }
+
+        async function decryptbutton() {
+            const ciphertext = document.getElementById('decryptedtext').value;
+            const password = document.getElementById('decryptedpassword').value;
+
+            try {
+                const key = await getKey(password);
+                
+                const combined = Uint8Array.from(atob(ciphertext), c => c.charCodeAt(0));
+                
+                const iv = combined.slice(0, 12);
+                const data = combined.slice(12);
+
+                const decryptedContent = await window.crypto.subtle.decrypt(
+                    { name: "AES-GCM", iv: iv },
+                    key,
+                    data
+                );
+
+                document.getElementById('decryptedresult').innerText = decode(decryptedContent);
+            } catch (e) {
+                alert("Decryption failed. Check your password or message.");
+            }
+        }
+    </script>
+</body>
+</html>
